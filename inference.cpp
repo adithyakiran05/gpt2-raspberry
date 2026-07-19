@@ -102,16 +102,23 @@ void layer_norm(float* out, float* x, float* weight, float* bias, int size) {
     }
 }
 
-// Optimized 1.58-bit matrix multiplication
+// 4-bit packed quantized matrix multiplication
 // y = x * W^T + b
 void linear_quantized(float* y, float* x, QuantizedLinear* q, int in_features, int out_features) {
     for (int o = 0; o < out_features; o++) {
         float sum = 0.0f;
-        int8_t* w_row = q->q_weight + o * in_features;
-        for (int i = 0; i < in_features; i++) {
-            int8_t w = w_row[i];
-            if (w == 1) sum += x[i];
-            else if (w == -1) sum -= x[i];
+        uint8_t* w_row = (uint8_t*)q->q_weight + (o * in_features) / 2;
+        for (int i = 0; i < in_features; i += 2) {
+            uint8_t b = w_row[i / 2];
+            
+            int8_t w0 = b & 0x0F;
+            if (w0 >= 8) w0 -= 16; // sign extend
+            
+            int8_t w1 = b >> 4;
+            if (w1 >= 8) w1 -= 16;
+            
+            sum += x[i] * (float)w0;
+            sum += x[i + 1] * (float)w1;
         }
         y[o] = sum * q->gamma + q->bias[o];
     }
@@ -125,8 +132,10 @@ void read_fp32(FILE* f, float** ptr, int size) {
 
 void read_quant(FILE* f, QuantizedLinear* q, int in_features, int out_features) {
     fread(&q->gamma, sizeof(float), 1, f);
-    q->q_weight = (int8_t*)malloc(in_features * out_features);
-    fread(q->q_weight, 1, in_features * out_features, f);
+    // 4-bit packing means we need half the bytes
+    int num_bytes = (in_features * out_features) / 2;
+    q->q_weight = (int8_t*)malloc(num_bytes);
+    fread(q->q_weight, 1, num_bytes, f);
 }
 
 void load_model(const char* path, GPT2Model* model) {
@@ -274,7 +283,7 @@ int main(int argc, char** argv) {
     srand(time(NULL));
     
     GPT2Model model;
-    load_model("gpt2_1.58b.bin", &model);
+    load_model("gpt2_4b.bin", &model);
     load_vocab("vocab.txt", model.vocab_size);
     
     int max_tokens = 30;
