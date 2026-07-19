@@ -4,7 +4,7 @@ import torch
 from transformers import GPT2Tokenizer
 import os
 
-def export_bin(in_pt="gpt2_8b.pt", out_bin="gpt2_8b.bin", tokenizer_dir="tokenizer", out_vocab="vocab.txt"):
+def export_bin(in_pt="gpt2_4b.pt", out_bin="gpt2_4b.bin", tokenizer_dir="tokenizer", out_vocab="vocab.txt"):
     print(f"Loading {in_pt}...")
     state_dict = torch.load(in_pt, weights_only=False)
     tokenizer = GPT2Tokenizer.from_pretrained(tokenizer_dir)
@@ -42,9 +42,21 @@ def export_bin(in_pt="gpt2_8b.pt", out_bin="gpt2_8b.bin", tokenizer_dir="tokeniz
         
     def write_quant(key):
         gamma = state_dict[key + "_gamma"]
-        w_q = state_dict[key + "_q"].flatten()
         f.write(struct.pack("<f", gamma))
-        f.write(w_q.tobytes())
+        
+        w_q = state_dict[key + "_q"].flatten()
+        # Pack two 4-bit integers (-8 to 7) into one uint8 byte
+        # (val & 0x0F) extracts the lower 4 bits.
+        # byte = (w0 & 0x0F) | ((w1 & 0x0F) << 4)
+        assert len(w_q) % 2 == 0, "Weight length must be even to pack into bytes"
+        
+        # Reshape to (N/2, 2)
+        w_q_pairs = w_q.reshape(-1, 2)
+        w0 = w_q_pairs[:, 0].astype(np.uint8) & 0x0F
+        w1 = w_q_pairs[:, 1].astype(np.uint8) & 0x0F
+        packed = (w0 | (w1 << 4)).astype(np.uint8)
+        
+        f.write(packed.tobytes())
 
     # Write embeddings
     write_fp32("transformer.wte.weight")
