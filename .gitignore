@@ -1,0 +1,4 @@
+*.pt
+tokenizer/
+__pycache__/
+*.exe
