@@ -102,16 +102,14 @@ void layer_norm(float* out, float* x, float* weight, float* bias, int size) {
     }
 }
 
-// Optimized 1.58-bit matrix multiplication
+// 8-bit quantized matrix multiplication
 // y = x * W^T + b
 void linear_quantized(float* y, float* x, QuantizedLinear* q, int in_features, int out_features) {
     for (int o = 0; o < out_features; o++) {
         float sum = 0.0f;
         int8_t* w_row = q->q_weight + o * in_features;
         for (int i = 0; i < in_features; i++) {
-            int8_t w = w_row[i];
-            if (w == 1) sum += x[i];
-            else if (w == -1) sum -= x[i];
+            sum += x[i] * (float)w_row[i];
         }
         y[o] = sum * q->gamma + q->bias[o];
     }
@@ -274,7 +272,7 @@ int main(int argc, char** argv) {
     srand(time(NULL));
     
     GPT2Model model;
-    load_model("gpt2_1.58b.bin", &model);
+    load_model("gpt2_8b.bin", &model);
     load_vocab("vocab.txt", model.vocab_size);
     
     int max_tokens = 30;

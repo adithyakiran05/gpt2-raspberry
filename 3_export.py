@@ -4,7 +4,7 @@ import torch
 from transformers import GPT2Tokenizer
 import os
 
-def export_bin(in_pt="gpt2_1.58b.pt", out_bin="gpt2_1.58b.bin", tokenizer_dir="tokenizer", out_vocab="vocab.txt"):
+def export_bin(in_pt="gpt2_8b.pt", out_bin="gpt2_8b.bin", tokenizer_dir="tokenizer", out_vocab="vocab.txt"):
     print(f"Loading {in_pt}...")
     state_dict = torch.load(in_pt, weights_only=False)
     tokenizer = GPT2Tokenizer.from_pretrained(tokenizer_dir)
